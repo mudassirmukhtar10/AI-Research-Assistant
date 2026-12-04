@@ -12,6 +12,11 @@ st.set_page_config(
     layout="wide",
 )
 
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
+if "selected_chat" not in st.session_state:
+    st.session_state.selected_chat = None
+
 st.title("📄 AI Research Assistant (RAG)")
 st.caption("Ask questions grounded in indexed arXiv AI/ML research papers with source citations.")
 
@@ -51,6 +56,16 @@ with st.sidebar:
     top_k = st.slider("Number of Excerpts (top_k)", min_value=1, max_value=8, value=3)
     st.markdown("---")
     st.markdown("**Stack:** ChromaDB • `all-MiniLM-L6-v2` • Groq")
+    st.markdown("**Previous chats**")
+    for chat_index, chat in enumerate(st.session_state.chat_history):
+        chat_label = chat["question"].strip().replace("\n", " ")
+        if len(chat_label) > 48:
+            chat_label = f"{chat_label[:45]}..."
+        if st.button(chat_label, key=f"select_chat_{chat_index}"):
+            st.session_state.selected_chat = chat_index
+    if st.button("Clear chat history", disabled=not st.session_state.chat_history):
+        st.session_state.chat_history = []
+        st.session_state.selected_chat = None
 
 question = st.text_area(
     "Enter your research question:",
@@ -63,8 +78,8 @@ if st.button("Generate Answer", type="primary"):
     if not question.strip():
         st.warning("Please enter a question first.")
     else:
-        with st.spinner("Searching indexed papers and generating answer..."):
-            try:
+        try:
+            with st.spinner("Searching indexed papers and generating answer..."):
                 answer_stream, sources = stream_answer(
                     question=question.strip(),
                     top_k=top_k,
@@ -73,17 +88,29 @@ if st.button("Generate Answer", type="primary"):
                     collection=get_chroma_collection(),
                     groq_client=get_groq_client(),
                 )
+                answer = st.write_stream(answer_stream)
 
-                st.subheader("Answer")
-                st.write_stream(answer_stream)
+            st.session_state.chat_history.append({
+                "question": question.strip(),
+                "answer": answer,
+                "sources": sources,
+            })
+            st.session_state.selected_chat = len(st.session_state.chat_history) - 1
+        except Exception as exc:
+            st.error(f"Error: {exc}")
+        else:
+            st.rerun()
 
-                st.subheader("Retrieved Sources")
-                if not sources:
-                    st.info("No source excerpts returned.")
-                else:
-                    for idx, src in enumerate(sources, start=1):
-                        header = f"Source {idx}: {src['source_file']} (Page {src['page']} | {src['category']})"
-                        with st.expander(header):
-                            st.write(src["text"])
-            except Exception as exc:
-                st.error(f"Error: {exc}")
+if st.session_state.selected_chat is not None:
+    active_chat = st.session_state.chat_history[st.session_state.selected_chat]
+    st.subheader("Answer")
+    st.markdown(active_chat["answer"])
+
+    st.subheader("Retrieved Sources")
+    if not active_chat["sources"]:
+        st.info("No source excerpts returned.")
+    else:
+        for idx, src in enumerate(active_chat["sources"], start=1):
+            header = f"Source {idx}: {src['source_file']} (Page {src['page']} | {src['category']})"
+            with st.expander(header):
+                st.write(src["text"])
