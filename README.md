@@ -78,8 +78,8 @@ app.py: streamed answer + expandable retrieved sources
 2. **Retrieval & Generation Layer — `src/rag_answer.py`**  
    Encodes the question with `all-MiniLM-L6-v2`, searches the `ai_research_papers` ChromaDB collection, and sends retrieved excerpts to Groq (`openai/gpt-oss-20b`). The embedding model, persistent ChromaDB client/collection, and Groq client are cached for reuse. Retrieved category metadata enables category filtering.
 
-3. **Data Ingestion & Indexing Layer — `src/download_papers.py`, `src/chunk_papers.py`, and `src/build_vector_db.py`**  
-   Downloads and catalogs arXiv papers, extracts page text into overlapping chunks with source metadata, then embeds and upserts those chunks into ChromaDB. Run this pipeline when building or refreshing the indexed corpus, not for each user question.
+3. **Data Ingestion & Indexing Layer — `scripts/ingest_arxiv.py`, `src/download_papers.py`, `src/chunk_papers.py`, and `src/build_vector_db.py`**  
+   The standalone `scripts/ingest_arxiv.py` fetches arXiv papers, extracts and chunks page text, and upserts embeddings directly into ChromaDB. The original `src/` scripts provide the staged download, chunk-to-JSON, and vector-index workflow. Run either ingestion workflow when building or refreshing the indexed corpus, not for each user question.
 
 4. **Data & Configuration Layer — `data/`, `metadata/papers.csv`, `.env`, and `.gitignore`**  
    Holds the paper PDFs, processed chunks, persistent vector index, paper catalog, and local configuration. `.gitignore` excludes local secrets and the generated ChromaDB directory by default.
@@ -97,7 +97,10 @@ AI-Research-Assistant/
 │   ├── chunk_papers.py
 │   ├── build_vector_db.py
 │   └── rag_answer.py
+├── scripts/
+│   └── ingest_arxiv.py
 ├── data/
+│   ├── raw_pdfs/                  # downloaded by ingest_arxiv.py; ignored by default
 │   ├── research_papers/
 │   │   ├── artificial_intelligence/
 │   │   ├── computer_vision/
@@ -114,7 +117,7 @@ AI-Research-Assistant/
 └── .env                            # local only; never commit
 ```
 
-The local `.env` file contains `GROQ_API_KEY` and must not be committed. The root `.gitignore` excludes `.env`, `.streamlit/secrets.toml`, Python bytecode/cache directories, test cache, logs, and `data/chroma_db/`. Do not paste credentials into source files, this README, or GitHub. If a key has ever been committed, remove it from repository history as appropriate and rotate it.
+The local `.env` file contains `GROQ_API_KEY` and must not be committed. The root `.gitignore` excludes `.env`, `.streamlit/secrets.toml`, Python bytecode/cache directories, test cache, logs, `data/chroma_db/`, and downloaded `data/raw_pdfs/`. Do not paste credentials into source files, this README, or GitHub. If a key has ever been committed, remove it from repository history as appropriate and rotate it.
 
 `data/chroma_db/` is ignored because it is generated index state and may be too large for a lightweight repository. A deployment must still provide a populated `ai_research_papers` collection; see the deployment note below.
 
@@ -148,6 +151,15 @@ python src\build_vector_db.py
 ```
 
 The first command downloads papers and records them in `metadata/papers.csv`. The next two generate `data/processed/chunks.json` and populate `data/chroma_db/`. The `requirements.txt` file contains the runtime dependencies for the Streamlit app and RAG module; the additional packages above are needed only to run the ingestion scripts.
+
+Alternatively, run the standalone arXiv ingestion pipeline. It writes raw PDFs under `data/raw_pdfs/` and upserts chunks directly into the existing ChromaDB collection:
+
+```powershell
+python -m pip install arxiv pypdf
+python scripts\ingest_arxiv.py --categories artificial_intelligence computer_vision machine_learning nlp --max-results 10 --delay 3.0
+```
+
+`--categories` also accepts `deep_learning`; by default the script searches AI, computer vision, machine learning, and NLP with 10 results per category. `--chunk-size` and `--chunk-overlap` control chunking. Re-running uses deterministic arXiv chunk IDs and ChromaDB upserts.
 
 With the collection prepared and `.env` configured, test the RAG module from the project root:
 

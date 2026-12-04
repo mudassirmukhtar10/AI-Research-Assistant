@@ -5,3 +5,4 @@ __pycache__/
 .pytest_cache/
 *.log
 data/chroma_db/
+data/raw_pdfs/
